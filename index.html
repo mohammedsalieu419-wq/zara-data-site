@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZARA Data &amp; Airtime</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; color: #0b1f4d; }
+  nav { background: #0b1f4d; padding: 20px; display: flex; justify-content: space-between; }
+  nav b, nav a { color: #fff; margin-right: 14px; text-decoration: none; }
+  main { max-width: 1200px; margin: auto; padding: 20px; }
+  button, input, select { font: inherit; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+  .card { padding: 0 0 14px; border: 0; border-radius: 12px; background: #fff; box-shadow: 0 2px 10px #0003; cursor: pointer; color: inherit; font-weight: 700; overflow: hidden; }
+  .card img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; margin-bottom: 14px; }
+  .product { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .product > img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 8px; box-shadow: 0 2px 10px #0002; }
+  .sizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(95px, 1fr)); gap: 10px; }
+  .sizes button { padding: 12px; background: #fff; color: #0b1f4d; border: 2px solid #ddd; border-radius: 4px; cursor: pointer; }
+  .sizes button.picked { border-color: #0b1f4d; background: #0b1f4d; color: #fff; }
+  .sizes button:disabled { color: #999; text-decoration: line-through; cursor: not-allowed; }
+  label { display: block; margin: 18px 0 6px; font-weight: 700; }
+  input, select { width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 4px; }
+  #buy { width: 100%; margin-top: 20px; padding: 14px; border: 0; border-radius: 4px; background: #0b1f4d; color: #fff; font-weight: 700; cursor: pointer; }
+  #buy:disabled { background: #ccc; cursor: not-allowed; }
+  [hidden] { display: none !important; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr 1fr; } .product { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<nav><b>ZARA Data</b><span><a href="index.html">Home</a><a href="https://wa.me/Black_Mamba419?s=p">Contact</a></span></nav>
+<main>
+  <p id="notice" role="status"></p>
+  <div class="grid" id="grid"></div>
+
+  <div class="product" id="product" hidden>
+    <img id="photo" alt="">
+    <div>
+      <a href="index.html">← Back</a>
+      <h1 id="title"></h1>
+      <p id="range"></p>
+      <div id="networkBox">
+        <label for="network">Network</label>
+        <select id="network"><option>MTN</option><option>Telecel</option><option value="AT">AirtelTigo</option></select>
+      </div>
+      <div id="sizeBox"><label>DATA SIZE</label><div class="sizes" id="sizes"></div></div>
+      <div id="amountBox"><label for="amount">Amount (GH₵)</label><input id="amount" type="number" min="1" max="500" step="0.01"></div>
+      <label for="phone">Beneficiary Phone Number *</label>
+      <input id="phone" type="tel" maxlength="10" placeholder="enter number here">
+      <label for="email">Your Email (for receipt) *</label>
+      <input id="email" type="email" placeholder="you@example.com">
+      <button id="buy" disabled>BUY</button>
+      <p id="message" role="status"></p>
+    </div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+  const SUPABASE_URL = "https://uaxrqgwmuumhsextnirc.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_C3XlC3l8yS1DIWlQW1B1Vg_F7YxPMlQ";
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  const products = [
+    ["Airtime", "airtime.png"],
+    ["MTN", "mtn.png", "MTN"],
+    ["AirtelTigo iShare", "ishare.png", "AT", "iShare"],
+    ["AirtelTigo BigTime", "bigtime.png", "AT", "BigTime"],
+    ["Telecel", "telecel.webp", "Telecel"],
+    ["Result Checker", "results.png"]
+  ];
+
+  const $ = id => document.getElementById(id);
+  const say = t => $("message").textContent = t;
+  const money = n => "₵" + Number(n).toFixed(2);
+  let current, picked, bundles = [];
+
+  products.forEach(p => {
+    const card = document.createElement("button"), img = document.createElement("img");
+    card.className = "card";
+    img.src = "images/" + p[1]; img.alt = "";
+    card.append(img, p[0]);
+    card.onclick = () => open_(p);
+    $("grid").append(card);
+  });
+
+  function open_(p) {
+    current = p; picked = null;
+    const [name, file, network, plan] = p;
+    if (name === "Result Checker") return $("notice").textContent = "Result checker is coming soon.";
+    const airtime = name === "Airtime";
+    $("notice").textContent = "";
+    $("grid").hidden = true;
+    $("product").hidden = false;
+    $("photo").src = "images/" + file;
+    $("title").textContent = name;
+    $("networkBox").hidden = $("amountBox").hidden = !airtime;
+    $("sizeBox").hidden = airtime;
+    $("buy").disabled = !airtime;
+
+    const list = airtime ? [] : bundles.filter(b => b.network === network && (!plan || b.plan === plan));
+    $("range").textContent = list.length ? `${money(list[0].price)} – ${money(list[list.length - 1].price)}` : "";
+    $("sizes").replaceChildren(...list.map(b => {
+      const btn = document.createElement("button");
+      btn.textContent = b.size;
+      btn.disabled = !b.in_stock;
+      btn.onclick = () => {
+        picked = b;
+        [...$("sizes").children].forEach(x => x.classList.toggle("picked", x === btn));
+        $("range").textContent = money(b.price);
+        $("buy").disabled = false;
+      };
+      return btn;
+    }));
+    say(!airtime && !list.length ? "No bundles yet." : "");
+  }
+
+  $("buy").onclick = async () => {
+    const airtime = current[0] === "Airtime";
+    const phone = $("phone").value.trim(), email = $("email").value.trim();
+    if (!/^0\d{9}$/.test(phone)) return say("Enter a 10-digit number starting with 0.");
+    if (!/^\S+@\S+\.\S+$/.test(email)) return say("Enter a correct email.");
+    $("buy").disabled = true;
+    say("Opening payment...");
+    const { data, error } = await db.functions.invoke("pay", { body: {
+      type: airtime ? "airtime" : "data", network: $("network").value,
+      bundle_id: picked && picked.id, amount: $("amount").value, phone, email } });
+    if (error) {
+      const info = await error.context?.json?.().catch(() => null);
+      $("buy").disabled = false;
+      return say(info?.error || "Could not start payment. Try again.");
+    }
+    location.href = data.url;
+  };
+
+  (async () => {
+    const { data, error } = await db.from("data_bundles").select("*").eq("active", true).order("price");
+    if (error) return $("notice").textContent = "Could not load bundles. Refresh the page.";
+    bundles = data;
+    if (new URLSearchParams(location.search).get("reference"))
+      $("notice").textContent = "Thank you. We will process your order after payment is confirmed.";
+  })();
+</script>
+</body>
+</html>

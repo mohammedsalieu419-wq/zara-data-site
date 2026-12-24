@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZARA Data Admin</title>
+<style>
+  body { font-family: system-ui, sans-serif; color: #0b1f4d; max-width: 800px; margin: auto; padding: 20px; }
+  input, select, button { padding: 10px; margin: 4px; border: 2px solid #0b1f4d; border-radius: 6px; font-size: 15px; }
+  button { background: #0b1f4d; color: #fff; cursor: pointer; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid #ddd; padding: 8px 0; }
+  .row span { flex: 1; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>ZARA Data Admin</h1>
+<p id="message" role="status"></p>
+
+<div id="loginBox">
+  <input id="email" type="email" placeholder="Email">
+  <input id="password" type="password" placeholder="Password">
+  <button id="login">Log in</button>
+</div>
+
+<div id="panel" hidden>
+  <button id="logout">Log out</button>
+  <h2>Add a bundle</h2>
+  <select id="network"><option>MTN</option><option>Telecel</option><option value="AT">AirtelTigo</option></select>
+  <select id="plan"><option value="">No plan</option><option>iShare</option><option>BigTime</option></select>
+  <input id="size" placeholder="Size, e.g. 2GB">
+  <input id="price" type="number" min="0.01" step="0.01" placeholder="Price">
+  <button id="add">Add</button>
+  <h2>Bundles</h2><div id="bundles"></div>
+  <h2>Airtime</h2><div id="airtime"></div>
+  <h2>Orders</h2><div id="orders"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+  const SUPABASE_URL = "https://uaxrqgwmuumhsextnirc.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_C3XlC3l8yS1DIWlQW1B1Vg_F7YxPMlQ";
+  const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const $ = id => document.getElementById(id);
+  const say = t => $("message").textContent = t;
+
+  function row(text, ...items) {
+    const d = document.createElement("div"), s = document.createElement("span");
+    d.className = "row"; s.textContent = text; d.append(s, ...items);
+    return d;
+  }
+  function button(text, action) {
+    const b = document.createElement("button");
+    b.textContent = text; b.onclick = action;
+    return b;
+  }
+  async function save(query) {
+    const { data, error } = await query.select();
+    say(error ? error.message : data.length ? "Saved." : "Not saved.");
+    load();
+  }
+
+  async function load() {
+    const b = await db.from("data_bundles").select("*").order("network").order("price");
+    const a = await db.from("airtime_stock").select("*").order("network");
+    const o = await db.from("data_orders").select("*").order("created_at", { ascending: false }).limit(100);
+    const failed = b.error || a.error || o.error;
+    if (failed) return say(failed.message);
+
+    $("bundles").replaceChildren(...b.data.map(x => {
+      const price = document.createElement("input");
+      price.type = "number"; price.min = "0.01"; price.step = "0.01"; price.value = x.price;
+      const change = v => save(db.from("data_bundles").update(v).eq("id", x.id));
+      return row(`${x.network} ${x.plan || ""} ${x.size}`, price,
+        button("Save price", () => change({ price: price.value })),
+        button(x.in_stock ? "In stock" : "OUT of stock", () => change({ in_stock: !x.in_stock })),
+        button(x.active ? "Showing" : "Hidden", () => change({ active: !x.active })));
+    }));
+
+    $("airtime").replaceChildren(...a.data.map(x => row(x.network,
+      button(x.in_stock ? "In stock" : "OUT of stock", () =>
+        save(db.from("airtime_stock").update({ in_stock: !x.in_stock }).eq("network", x.network))))));
+
+    $("orders").replaceChildren(...o.data.map(x => {
+      const status = document.createElement("select");
+      ["pending", "paid", "delivered", "failed", "refunded"].forEach(s => status.add(new Option(s)));
+      status.value = x.status;
+      status.onchange = () => save(db.from("data_orders").update({ status: status.value }).eq("id", x.id));
+      return row(`${new Date(x.created_at).toLocaleString()} | ${x.type} ${x.network} | ${x.phone} | GH₵${x.amount}`, status);
+    }));
+    if (!o.data.length) $("orders").textContent = "No orders yet.";
+  }
+
+  async function start() {
+    const { data } = await db.auth.getSession();
+    if (!data.session) return;
+    const admin = await db.from("admins").select("user_id");
+    if (!admin.data || !admin.data.length) {
+      await db.auth.signOut();
+      return say("This account is not an admin.");
+    }
+    $("loginBox").hidden = true; $("panel").hidden = false;
+    load();
+  }
+
+  $("login").onclick = async () => {
+    const { error } = await db.auth.signInWithPassword({ email: $("email").value, password: $("password").value });
+    if (error) return say(error.message);
+    say(""); $("password").value = ""; start();
+  };
+  $("logout").onclick = async () => { await db.auth.signOut(); location.reload(); };
+  $("add").onclick = () => save(db.from("data_bundles").insert({
+    network: $("network").value, size: $("size").value, price: $("price").value,
+    plan: $("network").value === "AT" ? $("plan").value || null : null }));
+
+  start();
+</script>
+</body>
+</html>
